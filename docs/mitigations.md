@@ -35,15 +35,34 @@ Rules are evaluated in order; the first matching rule wins.
 
 ## Exposure reduction
 
-When no fix exists, suggestions aim to reduce exposure. All are **low
-confidence** and require human judgement:
+Exposure reduction only applies to packages classified as **services** (daemons
+such as nginx, postgresql, openssh, jellyfin, …). All are **low confidence** and
+require human judgement:
 
 - restrict network exposure (firewall ports, bind to loopback);
-- disable the service if it is not needed;
-- remove the package if nothing depends on it.
+- disable the service if it is not needed.
 
-These are guesses from the package and exposure hints, not proof that a service
-is reachable or exploitable.
+For a **browser**, **kernel** or **library**, there is no service to disable, so
+nix-cve does not pretend there is. Those findings get a single manual-review note
+with advice tailored to the package (update the browser, update the kernel,
+check `nix why-depends` for a library). This avoids the previous behaviour where
+every finding carried the same four generic items.
+
+These are guesses from the package name, not proof that a service is reachable
+or exploitable.
+
+## Evidence shown with a finding
+
+The fold-out also shows, for each issue:
+
+- the scanner-supplied **description** of the vulnerability, when the SARIF
+  rules carry one (Grype does);
+- the **dependency chain** from the NixOS toplevel to the package store path,
+  computed with `nix why-depends` during the scan, so you can see what pulls in
+  that version of e.g. ffmpeg.
+
+Findings for the same program are merged into one entry per package, with the
+median severity across its issues; the fold-out lists every issue.
 
 ## Confidence levels
 

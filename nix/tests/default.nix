@@ -68,7 +68,7 @@
     alice_token = csrf("/flakes/new", "/tmp/alice.jar")
     alice_data = (
         "csrf=" + alice_token
-        + "&url=github%3Aojuny-project%2Fojuny-template&host=fixture"
+        + "&url=github%3Aojuny-project%2Fojuny-template"
     )
     alice_status = post("/flakes", "/tmp/alice.jar", alice_data)
     assert alice_status == "303", "alice add flake: " + alice_status
@@ -78,7 +78,7 @@
     bob_token = csrf("/", "/tmp/bob.jar", required=False)
     bob_data = (
         "csrf=" + bob_token
-        + "&url=github%3Aojuny-project%2Fojuny-template&host=fixture"
+        + "&url=github%3Aojuny-project%2Fojuny-template"
     )
     bob_status = post("/flakes", "/tmp/bob.jar", bob_data)
     assert bob_status == "403", "bob add flake: " + bob_status

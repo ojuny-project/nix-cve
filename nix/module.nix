@@ -29,6 +29,45 @@ let
 
   stateDir = cfg.stateDir;
 
+  # Read the host's stylix palette when stylix is in use.
+  stylixColors = if (config.stylix.enable or false) then (config.lib.stylix.colors or { }) else { };
+
+  # Explicit palette overrides stylix; falls back to stylix, then the built-in
+  # Nord palette compiled into nix-cve.
+  palette =
+    if cfg.theme.palette != { } then
+      cfg.theme.palette
+    else if stylixColors != { } then
+      {
+        bg = stylixColors.base00;
+        panel = stylixColors.base01;
+        border = stylixColors.base02;
+        muted = stylixColors.base04;
+        text = stylixColors.base05;
+        accent = stylixColors.base0D;
+        accent-text = stylixColors.base00;
+        error = stylixColors.base08;
+      }
+    else
+      { };
+
+  hex =
+    value:
+    let
+      stripped = lib.removePrefix "#" value;
+    in
+    "#${stripped}";
+
+  themeCss =
+    if palette == { } then
+      cfg.theme.extraCss
+    else
+      ''
+        :root {
+        ${lib.concatStrings (lib.mapAttrsToList (name: value: "  --${name}: ${hex value};\n") palette)}}
+        ${cfg.theme.extraCss}
+      '';
+
   commonEnv = {
     NIX_CVE_STATE_DIR = stateDir;
     NIX_CVE_DATABASE_URL = "sqlite://${stateDir}/nix-cve.db?mode=rwc";
@@ -37,6 +76,7 @@ let
     NIX_CVE_ANONYMOUS_VIEW = lib.boolToString cfg.anonymousView;
     NIX_CVE_SCAN_INTERVAL_SECS = toString cfg.scanInterval;
     NIX_CVE_MAX_CONCURRENT_SCANS = toString cfg.maxConcurrentScans;
+    NIX_CVE_THEME_CSS = "/etc/nix-cve/theme.css";
   };
 in
 {
@@ -125,6 +165,36 @@ in
       description = "Mark session cookies as secure. Enable this when serving over HTTPS.";
     };
 
+    theme = {
+      palette = mkOption {
+        type = types.attrsOf types.str;
+        default = { };
+        example = {
+          bg = "2e3440";
+          panel = "3b4252";
+          text = "e5e9f0";
+          muted = "d8dee9";
+          border = "434c5e";
+          accent = "81a1c1";
+          accent-text = "2e3440";
+          error = "bf616a";
+        };
+        description = ''
+          Explicit colour palette for the panel. Keys become the CSS custom
+          properties `--<key>`; values are hex colours with or without `#`.
+
+          When empty, the host's stylix colours are used if stylix is enabled,
+          otherwise the built-in Nord palette compiled into nix-cve.
+        '';
+      };
+
+      extraCss = mkOption {
+        type = types.lines;
+        default = "";
+        description = "Extra CSS appended to the generated theme stylesheet.";
+      };
+    };
+
     cli.enable = mkOption {
       type = types.bool;
       default = true;
@@ -196,6 +266,8 @@ in
 
     security.pam.services.system-auth = { };
 
+    environment.etc."nix-cve/theme.css".text = themeCss;
+
     security.pam.services.${cfg.pamService}.text = ''
       auth include system-auth
       account include system-auth
@@ -208,7 +280,10 @@ in
       wantedBy = [ "multi-user.target" ];
       wants = [ "network.target" ];
       requires = [ "nix-cve-migrate.service" ];
-      after = [ "network.target" "nix-cve-migrate.service" ];
+      after = [
+        "network.target"
+        "nix-cve-migrate.service"
+      ];
       environment = commonEnv;
       serviceConfig = {
         ExecStart = "${cfg.package}/bin/nix-cve serve";
@@ -231,7 +306,10 @@ in
       wantedBy = [ "multi-user.target" ];
       wants = [ "network.target" ];
       requires = [ "nix-cve-migrate.service" ];
-      after = [ "network.target" "nix-cve-migrate.service" ];
+      after = [
+        "network.target"
+        "nix-cve-migrate.service"
+      ];
       environment = commonEnv;
       serviceConfig = {
         ExecStart = "${cfg.package}/bin/nix-cve worker";

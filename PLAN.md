@@ -16,13 +16,18 @@ Nix ecosystem already has tools for that; we write the glue around them.
 - **M4 – NixOS module and ojuny integration:** done.
 - **M5 – Optional mitigation assistance:** done.
 
+Registered flakes are scanned for every `nixosConfigurations.<host>` they expose
+(multi-host scanning); the panel groups findings per host and lists each
+registered flake directly in the sidebar.
+
 ---
 
 ## 1. Goal and scope
 
 - Register public flakes by git URL from a web panel.
-- Scan only their `nixosConfigurations` outputs.
-- Show, per flake: open findings, severity distribution, affected package,
+- Scan every `nixosConfigurations.<host>` output a flake exposes (multi-host
+  scanning).
+- Show, per host: open findings, severity distribution, affected package,
   exposure hints, and mitigation information.
 - Authenticate against the server's PAM accounts; `wheel` (configurable) may
   add and configure flakes. Optional global anonymous read-only mode.
@@ -100,7 +105,7 @@ Processes:
 
 - `nix-cve serve` – web panel and API.
 - `nix-cve worker` – scheduler and scan runner.
-- `nix-cve scan <flake-url> [--host H]` – manual/one-shot scan for testing.
+- `nix-cve scan <flake-url>` – manual one-shot scan of every host.
 - `nix-cve admin …` – optional CLI for settings and whitelist import/export.
 
 Deployment: two systemd services (`nix-cve.service`, `nix-cve-worker.service`)
@@ -161,7 +166,6 @@ SQLite, migrations via sqlx.
 flake(
   id            INTEGER PRIMARY KEY,
   url           TEXT NOT NULL UNIQUE,   -- normalized public flake URL
-  host          TEXT NOT NULL,          -- nixosConfigurations.<host>
   added_by      TEXT NOT NULL,          -- PAM username
   lock_json     TEXT,                  -- flake.lock at last scan
   lock_hash     TEXT,
@@ -172,6 +176,7 @@ flake(
 scan(
   id            INTEGER PRIMARY KEY,
   flake_id      INTEGER NOT NULL REFERENCES flake(id) ON DELETE CASCADE,
+  host          TEXT NOT NULL,          -- nixosConfigurations.<host>
   lock_hash     TEXT,
   trigger       TEXT NOT NULL,          -- schedule | manual
   status        TEXT NOT NULL,          -- queued | running | ok | failed | cancelled
@@ -241,7 +246,7 @@ Artifacts:
   dirty trees, and local directories.
 - Canonicalize the URL; reject duplicates.
 - Resolve `nix flake metadata --json` and require at least one
-  `nixosConfigurations.<host>`; if several, the user picks one.
+  `nixosConfigurations.<host>`; scan every host the flake exposes.
 - Record the flake in the DB.
 
 ### 7.2 Execution phases
@@ -252,6 +257,9 @@ Artifacts:
 2. **Evaluate (no network)**
    `nix eval --offline .#nixosConfigurations.<host>.config.system.build.toplevel.drvPath`
    with `--option allow-import-from-derivation false`.
+   If Nix reports that evaluation needs import-from-derivation (for example
+   stylix generating assets), the same offline evaluation is retried with IFD
+   enabled. Any other evaluation error is returned unchanged.
    Hardened systemd unit: dedicated `nix-cve` user, `PrivateTmp`,
    `ProtectHome`, `ProtectSystem=strict` except the state dir, `NoNewPrivileges`,
    `MemoryMax`, `CPUQuota`, `TimeoutStopSec`.
@@ -315,14 +323,15 @@ Navigation (left fold-out):
 
 Per-flake page:
 
-- Top bar: flake URL, host, last scan time, **Re-scan now**, **Remove**.
-- Numbered overview: open findings, median severity, highest severity, KEV/EPSS
-  badges if present.
-- Findings list: severity, affected program (`package` + `version`), scanner
-  agreement, exposure hint. Each row folds out to show references, fix state,
-  fixed versions, patch evidence, mitigation text, and a **Dismiss** action
-  (with comment and optional expiry).
-- Scan history with new/persisting/resolved counts.
+- Top bar: flake URL, hosts scanned, last scan time, **Re-scan now**, **Remove**.
+- Numbered overview: hosts scanned, open findings, median severity, highest
+  severity, KEV/EPSS badges if present.
+- Findings grouped per host, one section per `nixosConfigurations.<host>` with
+  its own counts and median/max severity. Each row: severity, affected program
+  (`package` + `version`), scanner agreement, exposure hint. Each row folds out
+  to show references, fix state, fixed versions, patch evidence, mitigation
+  text, and a **Dismiss** action (with comment and optional expiry).
+- Scan history (including the host) with new/persisting/resolved counts.
 
 Auth and roles:
 
@@ -384,8 +393,8 @@ behind `ojuny.security.nix-cve.enable`.
 
 ### M1 – Scan engine CLI
 
-- `nix-cve scan <url> --host H`: validate URL, lock, eval offline, run
-  `vulnxscan`, store artifacts, print a findings summary.
+- `nix-cve scan <url>`: validate URL, lock, discover every host, eval each
+  offline, run `vulnxscan`, and store artifacts per host.
 - URL validation unit tests; CSV/SARIF/evidence parsers with fixtures.
 - Exit: scanning two known public flakes produces stable findings and no
   network access during evaluation (verified by a test unit with
@@ -456,11 +465,17 @@ behind `ojuny.security.nix-cve.enable`.
 - **Stack:** Rust + axum + tokio + SQLite + Askama/Maud + HTMX.
 - **Scanner:** `vulnxscan` (sbomnix) with Grype, OSV and Vulnix.
 - **Closure:** runtime closure only; `--buildtime` is a future preview option.
-- **Import-from-derivation:** disabled by default during offline evaluation;
-  `--allow-ifd` opts a scan in (still offline) for flakes that generate files
-  at evaluation time.
+- **Import-from-derivation:** disabled by default during offline evaluation.
+  When Nix reports that evaluation requires IFD, the evaluation is retried once
+  with IFD enabled (still offline). `--allow-ifd` forces it from the start.
 - **UI:** server-rendered with HTMX; Svelte only if ojuny wants shared
   components later.
+- **Theming:** built-in Nord palette served at `/theme.css`; with stylix the
+  NixOS module generates the palette from `config.lib.stylix.colors`, and
+  `services.nix-cve.theme.palette` / `theme.extraCss` override it.
+- **Findings UI:** grouped by package per host (median severity, all issues in
+  the fold-out), with the scanner's CVE description and the `nix why-depends`
+  chain that pulls the package into the closure.
 - **Auth:** PAM with `allowedGroups` (wheel default), server-wide flake list,
   global anonymous read-only toggle.
 - **Targets:** public flakes, `nixosConfigurations` only.

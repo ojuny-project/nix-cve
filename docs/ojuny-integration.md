@@ -55,9 +55,27 @@ worker runs as the dedicated `nix-cve` user.
 
 ## Adding flakes
 
-Users in an allowed group add a public flake git URL, then choose which
-`nixosConfigurations.<host>` to scan. The worker scans each flake on the
-configured interval and records the results in the panel.
+Users in an allowed group add a public flake git URL. Every
+`nixosConfigurations.<host>` it exposes is scanned automatically; there is no
+host to pick. The worker scans each flake on the configured interval and
+records the results per host in the panel.
+
+## Theming
+
+The panel has a built-in Nord palette. With stylix enabled on the host, the
+module generates `/etc/nix-cve/theme.css` from `config.lib.stylix.colors`, so
+the panel matches the rest of the system. For a custom look, set
+`services.nix-cve.theme.palette` (a set of hex colours) or append CSS with
+`theme.extraCss`.
+
+## Data enrichment
+
+Scan findings are enriched from OSV automatically. To also use NVD, set the
+optional `NVD_API_KEY` environment variable for the worker; without it, NVD is
+skipped. Enrichment fills in missing vulnerability descriptions and CVSS scores,
+so the panel can show readable text and severity values even when a scanner
+reported neither. Results are cached for 7 days, so repeated scans do not
+re-query the upstream services.
 
 ## State
 
@@ -81,9 +99,11 @@ exported as a vulnxscan whitelist.
 `ojuny-template` is a good first target:
 
 ```sh
-nix run . -- scan github:ojuny-project/ojuny-template --host fixture --allow-ifd
+nix run . -- scan github:ojuny-project/ojuny-template
 ```
 
-Use host `fixture` or `ojuny` as appropriate. This flake needs `--allow-ifd`
-because stylix generates assets at evaluation time. Import-from-derivation stays
-opt-in and evaluation remains offline.
+Both `fixture` and `ojuny` are discovered and scanned automatically. This flake
+generates stylix assets at evaluation time, so the first evaluation reports that
+import-from-derivation is disabled; nix-cve retries that evaluation with IFD
+enabled automatically. Evaluation always stays offline. `--allow-ifd` is
+available as an explicit override.
