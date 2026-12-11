@@ -7,3 +7,18 @@ result-*
 
 # Ignore NixOS interactive test driver history
 **/.nixos-test-history
+
+# Rust build output
+/target
+**/*.rs.bk
+
+# SQLite databases
+*.sqlite
+*.sqlite3
+*.db
+*.db-wal
+*.db-shm
+
+# Local environment and sqlx offline data
+.env
+.sqlx/
